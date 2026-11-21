@@ -1732,7 +1732,11 @@ static db_error_t finish(db_conn_t *con, db_result_t *rs, tb_kind_t kind,
     return rc;
 
   if (is_ignorable(con->sql_state))
+  {
+    log_text(LOG_WARNING, "%s() ignored: SQLCODE %d (SQLSTATE %s): %s", function,
+             con->sql_errno, con->sql_state, con->sql_errmsg);
     return rollback(con) ? DB_ERROR_FATAL : DB_ERROR_IGNORABLE;
+  }
 
   log_text(LOG_FATAL, "%s() failed: SQLCODE %d (SQLSTATE %s): %s", function,
            con->sql_errno, con->sql_state, con->sql_errmsg);
