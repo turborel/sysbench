@@ -867,17 +867,22 @@ static void note_failure(db_conn_t *con, tb_reader_t *r)
 }
 
 /*
-  The failures a transaction is run again after. TB911 and 40001 are
-  conflicts with another transaction. 23000 is every integrity failure, of
-  which sysbench's own statements can break only a unique key, as two threads
-  insert one id; other sysbench drivers take unique violations as ignorable
-  too.
+  The failures a transaction is run again after, the ones the pgsql driver
+  takes: a conflict with another transaction (TB911, Turborel's deadlock and
+  write conflict, as 40P01), a serialization failure (40001), and a unique
+  key broken as two threads insert one id (23505 for PostgreSQL). Turborel
+  gives every integrity failure 23000, so of those only a PRIMARY KEY or
+  UNIQUE constraint's, which its message names, is run again.
 */
-static int is_ignorable(const char *state)
+static int is_ignorable(const char *state, const char *msg)
 {
-  return state != NULL && (!strcmp(state, "TB911") ||
-                           !strcmp(state, "40001") ||
-                           !strcmp(state, "23000"));
+  if (state == NULL)
+    return 0;
+  if (!strcmp(state, "TB911") || !strcmp(state, "40001"))
+    return 1;
+  return !strcmp(state, "23000") && msg != NULL &&
+         (!strncmp(msg, "PRIMARY KEY ", 12) || !strncmp(msg, "UNIQUE ", 7)) &&
+         strstr(msg, " would be violated: a row of these values is there") != NULL;
 }
 
 /* Reading replies */
@@ -1731,7 +1736,7 @@ static db_error_t finish(db_conn_t *con, db_result_t *rs, tb_kind_t kind,
   if (rc == DB_ERROR_FATAL)
     return rc;
 
-  if (is_ignorable(con->sql_state))
+  if (is_ignorable(con->sql_state, con->sql_errmsg))
   {
     log_text(LOG_WARNING, "%s() ignored: SQLCODE %d (SQLSTATE %s): %s", function,
              con->sql_errno, con->sql_state, con->sql_errmsg);
